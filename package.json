@@ -1,0 +1,24 @@
+{
+  "name": "jumbo-mcp",
+  "version": "0.1.0",
+  "description": "Read-only MCP server for Jumbo (Dutch supermarket): promotions, products with nutrition, recipes and promotion-aware pricing. No login.",
+  "type": "module",
+  "license": "MIT",
+  "bin": { "jumbo-mcp": "dist/server.js" },
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:live": "JUMBO_LIVE=1 vitest run tests/live.test.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "~5.9.3",
+    "vitest": "^3.2.0"
+  }
+}
