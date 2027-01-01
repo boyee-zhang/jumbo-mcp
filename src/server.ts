@@ -105,7 +105,7 @@ export function createServer(client = new JumboClient()): McpServer {
   tool(
     'price_items',
     'Price a basket',
-    'Total for a set of products with every active Jumbo deal applied ("1+1 gratis", "2 voor 5,00", "2e halve prijs", percentages, fixed prices). Products sharing one promotion are combined. Reports deals it could not parse instead of guessing, and how many more units would unlock a deal.',
+    'Total for a set of products with every active Jumbo deal applied ("1+1 gratis", "2 voor 5,00", "2e halve prijs", percentages, fixed prices). Products sharing one promotion are combined, and a promotion\'s maximum quantity per customer is respected. Reports deals it could not parse instead of guessing, and how many more units would unlock a deal.',
     {
       items: z.array(z.object({ sku, quantity: z.number().int().min(1).max(99) })).min(1).max(100),
       date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Price as of this date (YYYY-MM-DD), e.g. next Monday to use next week\'s deals; default today'),

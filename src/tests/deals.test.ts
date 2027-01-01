@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { applyRule, parseDealText, parseTags } from '../src/deals.js';
-import { parseNutritionTable } from '../src/nutrition.js';
-import { splitIngredientLine } from '../src/jumbo.js';
+import { applyRule, parseDealText, parseTags } from '../deals.js';
+import { parseNutritionTable } from '../nutrition.js';
+import { splitIngredientLine } from '../jumbo.js';
 
 describe('parseDealText', () => {
   it.each([

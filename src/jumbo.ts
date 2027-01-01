@@ -12,6 +12,7 @@ const PROMO_FIELDS = `fragment PF on Promotion {
   tags { text }
   volumeDiscounts { discount volume }
   durationTexts { shortTitle }
+  maxPromotionQuantity
 }`;
 
 const PROMO_TAB = `query jumboMcpPromotionTab {
@@ -32,7 +33,7 @@ const PROMOTION = `query jumboMcpPromotion($id: String!) {
 }
 ${PROMO_FIELDS}`;
 
-const PRODUCT_PROMOS = `promotions { id group isKiesAndMix tags { text } start { iso } end { iso } volumeDiscounts { discount volume } }`;
+const PRODUCT_PROMOS = `promotions { id group isKiesAndMix tags { text } start { iso } end { iso } volumeDiscounts { discount volume } maxPromotionQuantity }`;
 
 const SEARCH_PRODUCTS = `query jumboMcpSearch($input: ProductSearchInput!) {
   searchProducts(input: $input) {
@@ -103,6 +104,7 @@ interface RawPromo {
   tags?: { text: string }[];
   volumeDiscounts?: { discount: number; volume: number }[];
   durationTexts?: { shortTitle?: string } | null;
+  maxPromotionQuantity?: number | null;
 }
 interface RawPrice {
   price: number;
@@ -142,6 +144,8 @@ export interface Deal {
   start: string | null;
   end: string | null;
   mixAndMatch: boolean;
+  /** Most units one customer gets at the deal price; further units are charged normally. */
+  maxQuantity: number | null;
   volumeDiscounts?: { discount: number; volume: number }[];
 }
 
@@ -157,6 +161,7 @@ function toDeal(p: RawPromo): Deal {
     start: day(p.start?.iso),
     end: day(p.end?.iso),
     mixAndMatch: !!p.isKiesAndMix,
+    maxQuantity: p.maxPromotionQuantity ?? null,
   };
   if (p.volumeDiscounts?.length) deal.volumeDiscounts = p.volumeDiscounts;
   return deal;
@@ -461,7 +466,8 @@ export async function priceItems(client: JumboClient, items: { sku: string; quan
     }
     // No parseable rule. Jumbo's own promoPrice, when present, is still authoritative.
     const promoUnit = !futureMap && p.price.promoPrice != null && promo ? p.price.promoPrice / 100 : null;
-    const lineTotal = Math.round((promoUnit ?? unit) * qty * 100) / 100;
+    const capped = promoUnit != null && promo?.maxPromotionQuantity != null ? Math.min(qty, promo.maxPromotionQuantity) : qty;
+    const lineTotal = Math.round(((promoUnit ?? unit) * capped + unit * (qty - capped)) * 100) / 100;
     standaloneTotal += lineTotal;
     if (promo && rule?.kind === 'unknown' && promoUnit == null) unparsed.push({ sku, deal: rule.text ? [rule.text] : [] });
     lines.push({
@@ -476,8 +482,16 @@ export async function priceItems(client: JumboClient, items: { sku: string; quan
 
   let promoTotal = 0;
   const promotionGroups = [...groups.values()].map((g) => {
-    const res = applyRule(g.rule, g.units.map((u) => u.price));
-    promoTotal += res.total;
+    const cap = g.promo.maxPromotionQuantity ?? null;
+    // Beyond the cap units are charged normally. Which units count toward the cap is not
+    // published; the most expensive ones are taken, the reading most favourable to the customer.
+    const desc = g.units.map((u) => u.price).sort((a, b) => b - a);
+    const eligible = cap != null ? desc.slice(0, cap) : desc;
+    const overCap = cap != null ? desc.slice(cap) : [];
+    const res = applyRule(g.rule, eligible);
+    const overCapTotal = Math.round(overCap.reduce((a, b) => a + b, 0) * 100) / 100;
+    const groupTotal = Math.round((res.total + overCapTotal) * 100) / 100;
+    promoTotal += groupTotal;
     const regular = Math.round(g.units.reduce((a, u) => a + u.price, 0) * 100) / 100;
     return {
       promotionId: g.promo.id,
@@ -485,9 +499,11 @@ export async function priceItems(client: JumboClient, items: { sku: string; quan
       skus: [...new Set(g.units.map((u) => u.sku))],
       units: g.units.length,
       regular,
-      total: res.total,
+      total: groupTotal,
       applied: res.applied,
-      hint: res.applied ? null : dealHint(g.rule, g.units.length),
+      maxQuantity: cap,
+      unitsOverMax: overCap.length,
+      hint: res.applied ? null : dealHint(g.rule, eligible.length),
     };
   });
 
@@ -502,8 +518,9 @@ export async function priceItems(client: JumboClient, items: { sku: string; quan
     missingSkus: missing,
     unparsedDeals: unparsed,
     notes: [
-      'Calculated locally from Jumbo\'s promotion texts; Jumbo has no public price-calculation endpoint. Check totals at checkout.',
+      'Calculated locally from Jumbo\'s promotion data. Jumbo computes exact totals only inside a basket (a write this read-only server does not do), so check totals at checkout.',
       'Products in the same promotion are combined; where a unit is free or discounted, the cheapest units are.',
+      'A promotion\'s maxQuantity caps how many units get the deal; units beyond it are charged at the regular price.',
     ],
   };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { JumboClient } from '../src/client.js';
-import { priceItems } from '../src/jumbo.js';
+import { JumboClient } from '../client.js';
+import { priceItems } from '../jumbo.js';
 
 /**
  * Regression: a product only lists promotions that have already started. Pricing a date in
@@ -75,5 +75,57 @@ describe('priceItems for a future date', () => {
 
   it('a date beyond every published period is an explicit error, not a full-price total', async () => {
     await expect(priceItems(new JumboClient(fakeFetch()), items, new Date(now + 30 * day))).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+});
+
+/**
+ * Regression: maxPromotionQuantity was ignored, so 5 x "Spitskool voor 1,29 (max 3)" priced as
+ * 5 x 1.29 = 6.45 instead of 3 x 1.29 + 2 x 1.99 = 7.85 (field seen in a live basket, 2027-01-01).
+ */
+function capFetch(products: unknown[]): typeof fetch {
+  return (async () => new Response(JSON.stringify({ data: { products } }), { status: 200 })) as unknown as typeof fetch;
+}
+const live = { start: { iso: new Date(now - day).toISOString() }, end: { iso: new Date(now + day).toISOString() } };
+
+describe('priceItems respects maxPromotionQuantity', () => {
+  it('fixed promo price: units over the cap pay the regular price', async () => {
+    const client = new JumboClient(
+      capFetch([
+        {
+          sku: 'SPITS',
+          title: 'Spitskool',
+          price: { price: 199, promoPrice: 129 },
+          promotions: [{ id: '1', tags: [{ text: 'voor 1,29' }], maxPromotionQuantity: 3, ...live }],
+        },
+      ]),
+    );
+    const res = await priceItems(client, [{ sku: 'SPITS', quantity: 5 }]);
+    expect(res.totals.total).toBe(7.85);
+    expect(res.promotionGroups[0]).toMatchObject({ maxQuantity: 3, unitsOverMax: 2 });
+  });
+
+  it('multi-buy: only the capped units enter the deal', async () => {
+    const client = new JumboClient(
+      capFetch([
+        {
+          sku: 'ZALM',
+          title: 'Zalm',
+          price: { price: 459, promoPrice: null },
+          promotions: [{ id: '2', tags: [{ text: '1+1 gratis' }], maxPromotionQuantity: 2, ...live }],
+        },
+      ]),
+    );
+    // 2 units in the deal (pay 1) + 2 units over the cap at 4.59 each.
+    const res = await priceItems(client, [{ sku: 'ZALM', quantity: 4 }]);
+    expect(res.totals.total).toBe(13.77);
+  });
+
+  it('no cap: unchanged', async () => {
+    const client = new JumboClient(
+      capFetch([
+        { sku: 'ZALM', title: 'Zalm', price: { price: 459, promoPrice: null }, promotions: [{ id: '2', tags: [{ text: '1+1 gratis' }], maxPromotionQuantity: null, ...live }] },
+      ]),
+    );
+    expect((await priceItems(client, [{ sku: 'ZALM', quantity: 4 }])).totals.total).toBe(9.18);
   });
 });
