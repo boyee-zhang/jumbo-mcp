@@ -28,6 +28,22 @@ npm test   # unit tests in src/tests, no network
 Unofficial. Not affiliated with or endorsed by Jumbo. It uses the undocumented API behind
 jumbo.com, which Jumbo can change or block at any time; keep request volumes personal-scale.
 
+## Remote use over HTTP
+
+For an agent on another machine (for example one whose own IP Jumbo blocks), run the
+Streamable HTTP entry on a machine that can reach jumbo.com, and put a private network in front:
+
+```bash
+export JUMBO_MCP_TOKEN=$(openssl rand -hex 32)   # store it in the agent's secret store, not in chat
+node dist/http.js 8787                            # listens on 127.0.0.1:8787 only
+tailscale serve --bg --https=443 http://127.0.0.1:8787
+```
+
+The agent then calls `https://<machine>.<tailnet>.ts.net/mcp` with
+`Authorization: Bearer $JUMBO_MCP_TOKEN`. Without the token every request gets 401;
+`GET /healthz` is open and returns only `{"ok":true}`. Requests are stateless and share one
+in-memory cache.
+
 ## Things that are true about Jumbo's data (verified 2027-01-01)
 
 - `promoPrice` is empty for multi-buy deals ("1+1 gratis"), so totals come from the deal text.
